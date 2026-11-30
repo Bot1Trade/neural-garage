@@ -1,7 +1,9 @@
 extends PanelContainer
 ## Geführtes Tutorial unter den Tabs. Fortschritt steht in lab.flags["tut"] (-1 = aus) → wird mitgespeichert.
 ## Schritte mit done == "next" warten auf den Weiter-Knopf, alle anderen auf eine Spielaktion.
+## Titel und Texte werden bei der Anzeige mit tr() übersetzt (scripts/i18n/en_ui.gd).
 
+# i18n-begin
 const STEPS := [
 	{"title": "Willkommen", "tab": -1, "done": "next",
 		"text": "Es ist 2016, du sitzt mit deiner Mitgründung in einer Garage. Ihr wollt ein KI-Labor aufbauen – und irgendwann eine AGI, die der Menschheit hilft.\nDas Spiel ist pausiert, bis du loslegst."},
@@ -22,6 +24,7 @@ const STEPS := [
 	{"title": "Los geht's!", "tab": -1, "done": "next",
 		"text": "Das aktuelle Ziel steht oben, alle Ziele unter dem Pokal. Mit Tab (oder der Lupe) wechselst du in die Weltansicht. Maus: Rad = Zoom, rechte Taste = drehen, ziehen = verschieben. Investoren melden sich, wenn deine Reputation steigt. Und Helix Dynamics schläft nicht … Viel Erfolg!"},
 ]
+# i18n-end
 
 var lab
 var main_ui            # für _set_speed
@@ -60,7 +63,7 @@ func _ready() -> void:
 	title_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(title_l)
 	var skip := Button.new()
-	skip.text = "Tutorial beenden"
+	skip.text = tr("Tutorial beenden")
 	skip.focus_mode = Control.FOCUS_NONE
 	skip.pressed.connect(func(): lab.flags["tut"] = -1)
 	h.add_child(skip)
@@ -74,6 +77,7 @@ func _ready() -> void:
 	next_b.size_flags_horizontal = Control.SIZE_SHRINK_END
 	next_b.custom_minimum_size.x = 140
 	next_b.pressed.connect(func(): lab.flags["tut"] = step() + 1)
+	next_b.set_meta("pad_default", true)   # Controller: A drückt „Weiter“, nicht „Tutorial beenden“ (gamepad.gd)
 	v.add_child(next_b)
 	visible = false
 
@@ -94,15 +98,17 @@ func _process(_delta: float) -> void:
 	var st: Dictionary = STEPS[s]
 	if _done(st["done"]):
 		lab.flags["tut"] = s + 1
-		if st["done"] == "training" and main_ui != null and main_ui.speed == 0:
+		# Nur weiterlaufen lassen, wenn der Spieler das Training gerade selbst gestartet hat (Schritt war sichtbar).
+		# Beim Neustart des Tutorials mitten im Spiel ist der Schritt sofort erfüllt → Pause bleibt.
+		if st["done"] == "training" and shown == s and main_ui != null and main_ui.speed == 0:
 			main_ui._set_speed(1)
 		return
 	if s != shown:
 		shown = s
-		title_l.text = "Tutorial %d/%d  ·  %s" % [s + 1, STEPS.size(), st["title"]]
-		text_l.text = st["text"]
+		title_l.text = tr("Tutorial %d/%d  ·  %s") % [s + 1, STEPS.size(), tr(String(st["title"]))]
+		text_l.text = tr(String(st["text"]))
 		next_b.visible = st["done"] == "next"
-		next_b.text = "Fertig" if s == STEPS.size() - 1 else "Weiter"
+		next_b.text = tr("Fertig") if s == STEPS.size() - 1 else tr("Weiter")
 		_mark_tab(int(st["tab"]))
 
 

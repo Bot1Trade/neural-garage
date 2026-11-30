@@ -2,6 +2,7 @@ extends SceneTree
 ## Simuliert Maus/Tastatur im echten Hauptbildschirm und prüft die Kamera.
 ## godot --headless --path . -s tests/camera_test.gd
 
+const Profile = preload("res://scripts/ui/profile.gd")
 var failed := 0
 
 func check(cond: bool, msg: String) -> void:
@@ -10,6 +11,7 @@ func check(cond: bool, msg: String) -> void:
 		failed += 1
 
 func _init() -> void:
+	Profile.path = "user://test_profile.json"   # echtes Spielerprofil nicht anfassen
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame

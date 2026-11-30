@@ -1,7 +1,10 @@
 extends SceneTree
 ## Regressionstest (echtes Fenster): godot --path . -s tests/research_test.gd
 ## Nachstellung: frischer Start, Forschung öffnen, auf einen Knoten klicken, Breite der Seitenleiste messen.
+const Profile = preload("res://scripts/ui/profile.gd")
+
 func _init() -> void:
+	Profile.path = "user://test_profile.json"   # echtes Spielerprofil nicht anfassen
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -19,6 +22,12 @@ func _init() -> void:
 	for n in main.tab_research.find_children("*", "Button", true, false):
 		if (n as Button).text.contains("Interpretier"):
 			btn = n
+	if btn == null:   # sonst bricht die Koroutine ab und der Test hängt im offenen Fenster
+		print("FAIL Kein Forschungsknoten mit 'Interpretier' gefunden")
+		main.queue_free()
+		await process_frame
+		quit(1)
+		return
 	var pos: Vector2 = root.get_final_transform() * btn.get_global_rect().get_center()
 	for pressed in [true, false]:
 		var e := InputEventMouseButton.new()
@@ -34,4 +43,6 @@ func _init() -> void:
 	print(("ok   " if ok else "FAIL ") + "Klick auf Forschungsknoten: Auswahl %s, Seitenleiste %.0f -> %.0f" % [main.research_sel, w0, main.drawer.size.x])
 	main.queue_free()
 	await process_frame
+	if FileAccess.file_exists(Profile.path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Profile.path))
 	quit(0 if ok else 1)

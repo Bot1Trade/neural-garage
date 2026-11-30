@@ -34,8 +34,14 @@ const ROOMS := [
 ## Labor-Gebäude in der Weltansicht je Büro-Stufe: [Modell, Skalierung]
 const LAB_BUILDINGS := [["building-c", 1.4], ["building-h", 1.6], ["building-g", 1.7], ["building-skyscraper-a", 1.5], ["building-n", 1.8], ["building-skyscraper-e", 1.7]]
 const LAB_POS := Vector3(-4.5, 0, 3.5)
-const HELIX_POS := Vector3(-9, 0, -9)
 const FAB_POS := Vector3(5, 0, 6)
+## Hochhaus je Konkurrenz-Labor (Reihenfolge wie D.RIVALS, bei mehr Laboren wiederholt)
+const RIVAL_MODELS := ["building-skyscraper-b", "building-skyscraper-d", "building-skyscraper-c", "building-skyscraper-e", "building-n"]
+const RIVAL_BAR_H := 4.0      # Höhe des AGI-Balkens neben einem Konkurrenz-Turm
+const RIVAL_CLICK_R := 1.9    # Klickradius um einen Konkurrenz-Turm (Boden)
+const RIVAL_BAR_OFF := Vector3(1.95, 0, 0.9)    # AGI-Balken rechts neben dem Turm (Turm max. ~1,6 halbe Breite)
+const RIVAL_GROW_MAX := 0.8   # so viel wächst ein Turm höchstens mit seinen Modellen (Skalierung)
+const PLAYER_COL := Color("6fb6ff")
 const DC_BUILDINGS := {"colo": ["building-k", 1.4], "dc": ["building-j", 2.0], "hyper": ["building-e", 3.2]}
 const MAX_RACKS := 12
 const SEAT_Y := 0.16
@@ -79,6 +85,11 @@ var hover_ground := Vector3(0, -1000, 0)
 var plot_highlight: MeshInstance3D
 var walls_x: Array = []
 var walls_z: Array = []
+var sale_labels: Dictionary = {}   # Grundstücks-ID → Label3D mit Preis (Weltansicht)
+var sale_timer := 0.0
+var rival_nodes: Dictionary = {}   # Rivalen-ID → {holder, label, fill, fill_mat, overlay, path, base, pos, mine, col, scandal} (Weltansicht)
+var rival_timer := 0.0
+var pad_blocked := false           # gamepad.gd: ein Fenster/Popup liegt über der 3D-Ansicht → Sticks steuern nicht die Kamera
 
 
 func _ready() -> void:
@@ -151,11 +162,12 @@ func _ready() -> void:
 func apply_graphics(g: Dictionary) -> void:
 	tilt_shift = bool(g.get("tilt_shift", true))
 	var vp := get_viewport()
-	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][int(g.get("msaa", 2))]
-	var sc: float = [0.75, 1.0, 1.5, 2.0][int(g.get("scale", 1))]
+	# Werte kommen aus user://settings.json → begrenzen, damit kaputte Einträge nicht abstürzen
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_8X][clampi(int(g.get("msaa", 2)), 0, 3)]
+	var sc: float = [0.75, 1.0, 1.5, 2.0][clampi(int(g.get("scale", 1)), 0, 3)]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = sc
-	var sh: int = int(g.get("shadows", 2))
+	var sh: int = clampi(int(g.get("shadows", 2)), 0, 2)
 	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192][sh], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][sh])
 	_update_camera()
@@ -164,6 +176,18 @@ func apply_graphics(g: Dictionary) -> void:
 func set_screen_shift(px: float) -> void:
 	screen_shift_px = px
 	_update_camera()
+
+
+## Neues Labor (neues Spiel / Spielstand geladen): Zustände der alten Partie verwerfen
+func set_lab(l) -> void:
+	lab = l
+	released_seen = -1     # sonst feiert ein geladener Stand sofort eine „Veröffentlichung“
+	build_key = ""         # Büro/Welt immer neu aufbauen (andere Leute, gleiche Größe)
+	coffee_timer = 0.0
+	fx_timer = 0.0
+	money_ticks = 0
+	sale_timer = 0.0
+	rival_timer = 0.0
 
 
 func set_mode(m: String) -> void:
@@ -201,6 +225,8 @@ func _input(ev: InputEvent) -> void:
 func _drag_motion(mm: InputEventMouseMotion) -> void:
 	if drag_rot:
 		yaw_t -= mm.relative.x * 0.3
+		if mm.relative != Vector2.ZERO:
+			drag_moved = true   # gedreht → Loslassen der linken Taste ist kein Klick
 	elif drag_pan:
 		if mm.position.distance_to(press_pos) > 5.0:
 			drag_moved = true
@@ -213,6 +239,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		return
 	if ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
+		if mb.pressed and mb.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			get_viewport().gui_release_focus()   # Klick ins 3D: Eingabefelder geben die Tastenkürzel frei
 		match mb.button_index:
 			MOUSE_BUTTON_WHEEL_UP:
 				if mb.pressed:
@@ -226,7 +254,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 					drag_moved = false
 					press_pos = mb.position
 				else:
-					if mb.button_index == MOUSE_BUTTON_LEFT and not drag_moved:
+					# Nur ein Klick, wenn das Drücken hier begonnen hat (sonst „Phantom-Klick“ nach Popups)
+					if mb.button_index == MOUSE_BUTTON_LEFT and drag_pan and not drag_moved:
 						clicked_ground.emit(_ground_at(mb.position))
 					drag_pan = false
 			MOUSE_BUTTON_RIGHT:
@@ -236,6 +265,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 		var mm := ev as InputEventMouseMotion
 		if drag_rot:
 			yaw_t -= mm.relative.x * 0.3
+			if mm.relative != Vector2.ZERO:
+				drag_moved = true
 			get_viewport().set_input_as_handled()
 		elif drag_pan:
 			if mm.position.distance_to(press_pos) > 5.0:
@@ -256,7 +287,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 
 
 func reset_view() -> void:
-	yaw_t = 45.0
+	yaw_t = yaw - wrapf(yaw - 45.0, -180.0, 180.0)   # kürzester Weg zurück auf 45°, keine Extra-Umdrehungen
 	zoom_t = 1.0
 	pan_t = Vector3.ZERO
 
@@ -303,6 +334,17 @@ func _ground_at(screen_pos: Vector2) -> Vector3:
 	return o + n * t_hit
 
 
+## Mitte des sichtbaren 3D-Bereichs (rechts verdeckt die Seitenleiste) – Fadenkreuz für den Controller
+func reticle_pos() -> Vector2:
+	var vs := get_viewport().get_visible_rect().size
+	return Vector2((vs.x - screen_shift_px) * 0.5, vs.y * 0.5)
+
+
+## Bodenpunkt unter dem Fadenkreuz (A-Knopf des Controllers = Klick dorthin)
+func ground_at_reticle() -> Vector3:
+	return _ground_at(reticle_pos())
+
+
 func _smooth_camera(delta: float) -> void:
 	# Sicherung: Taste wurde losgelassen, ohne dass wir es mitbekommen haben (z. B. außerhalb des Fensters)
 	if DisplayServer.get_name() != "headless":
@@ -316,7 +358,13 @@ func _smooth_camera(delta: float) -> void:
 	var r := deg_to_rad(yaw)
 	var right := Vector3(cos(r), 0, -sin(r))
 	var away := -Vector3(sin(r), 0, cos(r))
-	if not get_viewport().gui_get_focus_owner() is LineEdit:
+	# Winkel klein halten (beide gleich verschieben → kein sichtbarer Sprung)
+	if yaw_t >= 360.0 or yaw_t < 0.0:
+		var off := floorf(yaw_t / 360.0) * 360.0
+		yaw_t -= off
+		yaw -= off
+	# Tasten nur, wenn kein Bedienelement den Fokus hat (Regler, Listen, Eingabefelder nutzen Pfeiltasten selbst)
+	if get_viewport().gui_get_focus_owner() == null:
 		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 			kb += away
 		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
@@ -328,6 +376,19 @@ func _smooth_camera(delta: float) -> void:
 	if kb != Vector3.ZERO:
 		pan_t += kb.normalized() * camera.size * 0.9 * delta
 		_clamp_pan()
+	# Controller (Aktionen legt gamepad.gd an): linker Stick verschiebt analog, rechter Stick dreht (X) und zoomt (Y),
+	# Trigger zoomen – nur ohne fokussiertes Bedienelement und ohne offenes Fenster
+	if not pad_blocked and get_viewport().gui_get_focus_owner() == null and InputMap.has_action("cam_zoom_out"):
+		var stick := Input.get_vector("cam_pan_left", "cam_pan_right", "cam_pan_down", "cam_pan_up").limit_length(1.0)
+		if stick != Vector2.ZERO:
+			pan_t += (right * stick.x + away * stick.y) * camera.size * 0.9 * delta
+			_clamp_pan()
+		var turn := Input.get_axis("cam_rotate_left", "cam_rotate_right")
+		if turn != 0.0:
+			yaw_t -= turn * 120.0 * delta
+		var zm := Input.get_axis("cam_zoom_in", "cam_zoom_out")
+		if zm != 0.0:
+			zoom_t = clampf(zoom_t * exp(zm * 1.6 * delta), 0.3, 2.2)
 	if absf(yaw - yaw_t) > 0.05:
 		yaw = lerpf(yaw, yaw_t, k)
 		moved = true
@@ -387,6 +448,19 @@ func _process(delta: float) -> void:
 	for f in lab.fx:
 		_play_fx(f)
 	lab.fx.clear()
+	# Preise auf den Verkaufsschildern steigen mit der Inflation → alle ~2 s auffrischen
+	if mode == "world" and not sale_labels.is_empty():
+		sale_timer += delta
+		if sale_timer > 2.0:
+			sale_timer = 0.0
+			_refresh_sale_labels()
+	# Konkurrenz-Türme: Werte alle 0,5 s auffrischen (ohne Neuaufbau), Skandal-Tönung pulsiert
+	if mode == "world" and not rival_nodes.is_empty():
+		rival_timer += delta
+		if rival_timer > 0.5:
+			rival_timer = 0.0
+			_refresh_rivals()
+		_pulse_rivals()
 	if mode == "world" and plot_highlight != null and is_instance_valid(plot_highlight):
 		var hp := plot_at(hover_ground)
 		plot_highlight.visible = hp != ""
@@ -428,7 +502,7 @@ func _process(delta: float) -> void:
 		fx_event.emit("release")
 	released_seen = released
 	var o: Dictionary = lab.office_data()
-	info_label.text = "%s  ·  %d/%d  ·  %s" % [o["name"], lab.staff.size(), o["staff"], "Weltansicht" if mode == "world" else "Büro"]
+	info_label.text = "%s  ·  %d/%d  ·  %s" % [tr(o["name"]), lab.staff.size(), o["staff"], tr("Weltansicht") if mode == "world" else tr("Büro")]
 
 
 func _scene_key() -> String:
@@ -438,7 +512,11 @@ func _scene_key() -> String:
 			dcs += dc["type"]
 		for pl in D.PLOTS:
 			dcs += String(lab.plot_state(pl["id"])).left(2)
-		return "w|%d|%s|%s|%d" % [lab.office, dcs, lab.has_fab, int(lab.rival["count"]) / 3]
+		# Besitzwechsel bei der Konkurrenz (kontrolliert/übernommen) → Neuaufbau; Werte laufen live
+		var owners := ""
+		for r in D.RIVALS:
+			owners += String(lab.rival_status(String(r["id"]))).left(2)
+		return "w|%d|%s|%s|%s" % [lab.office, dcs, lab.has_fab, owners]
 	var room: Dictionary = ROOMS[lab.office]
 	return "o|%d|%d|%d|%d" % [lab.office, mini(lab.staff.size(), room["max_desks"]), _rack_count(), lab.office_upgrades.size()]
 
@@ -451,6 +529,17 @@ func _rack_count() -> int:
 
 
 func _play_fx(f: String) -> void:
+	# "rival:<id>" → Sound "rival", Ausrufezeichen über dem Turm dieses Labors
+	if f.begins_with("rival:"):
+		fx_event.emit("rival")
+		var rid := f.substr(6)
+		if mode == "world" and rival_nodes.has(rid):
+			_float_sprite("emote_exclamation", _rival_top(rid), 0.9)
+		elif not people.is_empty():
+			_emote_person(people[randi() % people.size()], "emote_exclamation")
+		else:
+			_emote_some("emote_exclamation", 1)
+		return
 	fx_event.emit(f)
 	match f:
 		"release":
@@ -466,10 +555,22 @@ func _play_fx(f: String) -> void:
 			_emote_some("emote_star", 4)
 		"build":
 			_emote_some("emote_exclamation", 3)
+		"poach":
+			_emote_some("emote_faceSad", 2)
+		"scandal":
+			_emote_some("emote_faceAngry", 4)
+			_emote_some("emote_anger", 2)
+		"regulation":
+			_emote_some("emote_alert", 2)
+			_emote_some("emote_question", 2)
+		"achievement":
+			_emote_some("emote_stars", 4)
 
 
 func _celebrate() -> void:
 	for p in people:
+		if p["busy"]:   # gerade auf dem Weg zum Kaffee: nicht im Sitzen durch den Raum gleiten
+			continue
 		var ap: AnimationPlayer = p["anim"]
 		ap.play("emote-yes")
 		ap.queue("sit")
@@ -645,7 +746,10 @@ func _screen_glow(pos: Vector3) -> void:
 
 
 func _world_nature_and_traffic() -> void:
-	var occupied: Array = [LAB_POS, HELIX_POS, FAB_POS]
+	var occupied: Array = [LAB_POS, FAB_POS]
+	for rp in _rival_positions():   # Turm (wächst mit der Zeit) + AGI-Balken freihalten
+		for off in [Vector3.ZERO, Vector3(1.2, 0, 0), Vector3(-1.2, 0, 0), Vector3(0, 0, 1.2), Vector3(0, 0, -1.2), RIVAL_BAR_OFF]:
+			occupied.append(rp + off)
 	for pl in D.PLOTS:
 		occupied.append(Vector3(float(pl["pos"][0]), 0, float(pl["pos"][1])))
 	for b in world.get_children():
@@ -713,7 +817,7 @@ func _world_extras() -> void:
 	var sky := ["building-skyscraper-a", "building-skyscraper-c", "building-skyscraper-e", "building-l", "building-m"]
 	for i in range(9):
 		var sp := Vector3(-15.0 + i * 1.6, 0, -15.5) if i % 2 == 0 else Vector3(-15.5, 0, -13.0 + i * 1.6)
-		if sp.distance_to(HELIX_POS) < 3.0:
+		if _near_rival(sp, 3.0):
 			continue
 		_place_from(CITY, sky[i % sky.size()], sp, rng.randf_range(0, 360), Vector3.ONE * rng.randf_range(1.2, 1.7))
 
@@ -767,6 +871,165 @@ func plot_at(pos: Vector3, margin := 0.0) -> String:
 	return ""
 
 
+# ------------------------------------------------------------------ Konkurrenz-Labore (Weltansicht)
+
+## Weltposition eines Konkurrenz-Labors (D.RIVALS-Eintrag, "pos" = [x, z])
+func _rival_pos(r: Dictionary) -> Vector3:
+	var p: Array = r.get("pos", [0.0, 0.0])
+	return Vector3(float(p[0]), 0, float(p[1]))
+
+
+func _rival_positions() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for r in D.RIVALS:
+		out.append(_rival_pos(r))
+	return out
+
+
+func _near_rival(p: Vector3, dist: float) -> bool:
+	for rp in _rival_positions():
+		if p.distance_to(rp) < dist:
+			return true
+	return false
+
+
+## Konkurrenz-Labor unter einem Bodenpunkt ("" = keins), wie plot_at.
+## Ein Klick auf den hohen Turm trifft den Boden dahinter → Turm schräg auf den Boden projizieren.
+func rival_at(pos: Vector3, margin := 0.0) -> String:
+	var r := deg_to_rad(yaw)
+	# Kamera steht 14 zurück und 11 hoch (siehe _update_camera) → Bodenversatz je Meter Höhe
+	var back := -Vector2(sin(r), cos(r)) * (14.0 / 11.0)
+	var q := Vector2(pos.x, pos.z)
+	for rv in D.RIVALS:   # zuerst der Sockel (eindeutig) …
+		var rp := _rival_pos(rv)
+		if q.distance_to(Vector2(rp.x, rp.z)) <= RIVAL_CLICK_R + margin:
+			return String(rv["id"])
+	for rv in D.RIVALS:   # … dann der schräg projizierte Turm
+		var rp := _rival_pos(rv)
+		var a := Vector2(rp.x, rp.z)
+		var b := a + back * _rival_height(String(rv["id"]))
+		if q.distance_to(Geometry2D.get_closest_point_to_segment(q, a, b)) <= RIVAL_CLICK_R * 0.6 + margin:
+			return String(rv["id"])
+	return ""
+
+
+## Höhe eines Konkurrenz-Turms (ohne gebauten Turm: Balkenhöhe als Schätzung)
+func _rival_height(id: String) -> float:
+	if not rival_nodes.has(id):
+		return RIVAL_BAR_H
+	var n: Dictionary = rival_nodes[id]
+	var path: String = n["path"]
+	var holder = n["holder"]   # untypisiert: is_instance_valid prüft erst, ob es noch lebt
+	if not aabb_cache.has(path) or not is_instance_valid(holder):
+		return RIVAL_BAR_H
+	var bb: AABB = aabb_cache[path]
+	return bb.size.y * float(holder.scale.y)
+
+
+## Punkt knapp über der Turmspitze (für Emotes)
+func _rival_top(id: String) -> Vector3:
+	var p := Vector3.ZERO
+	if rival_nodes.has(id):
+		var n: Dictionary = rival_nodes[id]
+		p = n["pos"]
+	else:
+		for rv in D.RIVALS:
+			if String(rv["id"]) == id:
+				p = _rival_pos(rv)
+	return p + Vector3(0, _rival_height(id) + 0.3, 0)
+
+
+## Turm eines Konkurrenz-Labors: Modell, Sockel in Laborfarbe, Namensschild, AGI-Balken.
+## Kontrolliert/übernommen: deine Farbe. Zahlen setzt _refresh_rivals (live, ohne Neuaufbau).
+func _build_rival(r: Dictionary, idx: int) -> void:
+	var id := String(r["id"])
+	var pos := _rival_pos(r)
+	var st: String = lab.rival_status(id)
+	var mine := st != "active"
+	var lab_col: Color = r.get("color", Color("ff8a8a"))
+	var col := PLAYER_COL if mine else lab_col
+	var model: String = RIVAL_MODELS[idx % RIVAL_MODELS.size()]
+	var w: float = r.get("weight", 1.0)
+	var base := 1.25 + 0.35 * clampf(w, 0.0, 1.0)   # Gigant größer als Start-ups
+	_box(pos + Vector3(0, 0.01, 0), Vector3(2.8, 0.02, 2.8), col.darkened(0.35), 0.0, 0.9)
+	var holder := _place_from(CITY, model, pos, 0.0, Vector3.ONE * base)
+	# Tönung als Overlay über allen Meshes (Besitz: deine Farbe, Skandal: rot pulsierend)
+	var ov := StandardMaterial3D.new()
+	ov.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ov.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ov.albedo_color = Color(PLAYER_COL, 0.22) if mine else Color(0, 0, 0, 0)
+	for m in holder.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).material_overlay = ov
+	var lbl := _label3d(String(r.get("name", id)), pos + Vector3(0, 0.5, 2.0), col.lightened(0.2), 0.8)
+	# AGI-Balken: dunkle Schiene, goldene Marke oben = AGI-Schwelle, Füllung in Laborfarbe
+	var bp := pos + RIVAL_BAR_OFF
+	_box(bp + Vector3(0, RIVAL_BAR_H / 2.0, 0), Vector3(0.14, RIVAL_BAR_H, 0.14), Color("1d2027"), 0.2, 0.6)
+	_box(bp + Vector3(0, RIVAL_BAR_H + 0.03, 0), Vector3(0.34, 0.05, 0.34), Color("ffd25a"), 0.3, 0.4)
+	var fill := _box(bp, Vector3(0.22, 1.0, 0.22), col, 0.1, 0.5)
+	var fm: StandardMaterial3D = fill.material_override
+	fm.emission_enabled = true
+	fm.emission = col
+	fm.emission_energy_multiplier = 0.4
+	rival_nodes[id] = {"holder": holder, "label": lbl, "fill": fill, "fill_mat": fm, "overlay": ov, "path": CITY + model + ".glb",
+		"base": base, "pos": pos, "mine": mine, "col": col, "scandal": false}
+
+
+## Live-Werte der Konkurrenz-Türme: Höhe, Schild (Q, Modelle, Status), AGI-Balken, Skandal
+func _refresh_rivals() -> void:
+	var agi: float = maxf(1.0, float(lab.agi_q()))
+	var today: int = lab.day
+	for id in rival_nodes:
+		var n: Dictionary = rival_nodes[id]
+		var info: Dictionary = lab.rival_info(id)
+		if info.is_empty():
+			continue
+		var st: String = lab.rival_status(id)
+		var q: float = float(info.get("best_q", 0.0))
+		var cnt: int = int(info.get("count", 0))
+		var scandal: bool = st == "active" and int(info.get("scandal_until", 0)) > today
+		var col: Color = n["col"]
+		var mine: bool = n["mine"]
+		n["scandal"] = scandal
+		var holder = n["holder"]   # untypisiert: is_instance_valid prüft erst, ob es noch lebt
+		if is_instance_valid(holder):
+			holder.scale = Vector3.ONE * (float(n["base"]) + minf(cnt * 0.05, RIVAL_GROW_MAX))
+		var txt: String = tr("%s\nQ %.0f · %d Modelle") % [String(info.get("name", id)), q, cnt]
+		if st == "absorbed":
+			txt += tr("\ngehört dir")
+		elif st == "controlled":
+			txt += tr("\nkontrolliert")
+		elif scandal:
+			txt += tr("\nSkandal!")
+		var lbl = n["label"]
+		if is_instance_valid(lbl):
+			lbl.text = txt
+			lbl.modulate = Color("ff6a5a") if scandal else col.lightened(0.2)
+		var frac := clampf(q / agi, 0.0, 1.0)
+		var fill = n["fill"]
+		if is_instance_valid(fill):
+			var h := maxf(0.02, frac * RIVAL_BAR_H)
+			fill.scale = Vector3(1.0, h, 1.0)
+			fill.position.y = h / 2.0
+		var fm: StandardMaterial3D = n["fill_mat"]
+		var danger := not mine and frac >= 0.9   # kurz vor der AGI-Schwelle: Balken glüht rot
+		fm.albedo_color = Color("ff5050") if danger else col
+		fm.emission = Color("ff3030") if danger else col
+		fm.emission_energy_multiplier = 1.4 if danger else 0.4
+		if not scandal:
+			var ov: StandardMaterial3D = n["overlay"]
+			ov.albedo_color = Color(PLAYER_COL, 0.22) if mine else Color(0, 0, 0, 0)
+
+
+## Skandal: rote Tönung pulsiert (jedes Bild, nur Material-Farbe)
+func _pulse_rivals() -> void:
+	var a := 0.2 + 0.15 * sin(t * 5.0)
+	for id in rival_nodes:
+		var n: Dictionary = rival_nodes[id]
+		if bool(n["scandal"]):
+			var ov: StandardMaterial3D = n["overlay"]
+			ov.albedo_color = Color(1.0, 0.12, 0.08, a)
+
+
 ## Brachfläche: Boden, bei Verkauf mit Bauzaun
 func _lot(pos: Vector3, col: Color, fence: bool) -> void:
 	var sz := D.PLOT_SIZE
@@ -811,6 +1074,8 @@ func _clear_world() -> void:
 	walls_x.clear()
 	walls_z.clear()
 	cars.clear()
+	sale_labels.clear()
+	rival_nodes.clear()
 
 
 func _build() -> void:
@@ -889,12 +1154,12 @@ func _build_world() -> void:
 		_place_from(ROADS, "road-crossroad" if i == 0 else "road-straight", Vector3(i, 0.005, 0), 90.0, Vector3.ONE)
 		if i != 0:
 			_place_from(ROADS, "road-straight", Vector3(0, 0.005, i), 0.0, Vector3.ONE)
-		if i % 4 == 2:
+		if posmod(i, 4) == 2:   # % behält das Vorzeichen → sonst nur Laternen auf der Ostseite
 			_place_from(ROADS, "light-square", Vector3(i, 0, -0.6), 0.0, Vector3.ONE)
 	# Dein Labor
 	var lb: Array = LAB_BUILDINGS[lab.office]
 	_place_from(CITY, lb[0], LAB_POS, 45.0, Vector3.ONE * float(lb[1]))
-	_label3d("Dein Labor", LAB_POS + Vector3(0, 0.15, 2.0), Color("6fb6ff"))
+	_label3d(tr("Dein Labor"), LAB_POS + Vector3(0, 0.15, 2.0), Color("6fb6ff"))
 	money_anchor = LAB_POS + Vector3(0, 3.0, 0)
 	# Grundstücke: zu verkaufen / eigen & leer / Rechenzentrum / Fabrik
 	var dc_by_plot := {}
@@ -914,12 +1179,10 @@ func _build_world() -> void:
 		match st:
 			"for_sale":
 				_lot(pos, Color("8b7152"), true)
-				_label3d("%s
-zu verkaufen · %s" % [pl["name"], lab.fmt_money(lab.plot_price(pl["id"]))], pos + Vector3(0, 0.3, 0), Color("ffe08a"), 0.55)
+				sale_labels[pl["id"]] = _label3d(_sale_text(pl["id"]), pos + Vector3(0, 0.3, 0), Color("ffe08a"), 0.55)
 			"empty":
 				_lot(pos, Color("a3a5a8"), false)
-				_label3d("Dein Grundstück · %s
-klicken zum Bauen" % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
+				_label3d(tr("Dein Grundstück · %s\nklicken zum Bauen") % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
 			"dc":
 				var dc: Dictionary = dc_by_plot.get(pl["id"], {})
 				var b: Array = DC_BUILDINGS[dc.get("type", "colo")]
@@ -943,10 +1206,10 @@ klicken zum Bauen" % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
 							var blade := _box(tp + Vector3(0, 2.2, 0.06), Vector3(0.06, 0.9, 0.02), Color("f4f6f8"), 0.1, 0.5)
 							blade.rotation_degrees.z = bl * 120.0 + k * 25.0
 							blade.position += Vector3(sin(deg_to_rad(blade.rotation_degrees.z)) * -0.42, cos(deg_to_rad(blade.rotation_degrees.z)) * 0.42, 0)
-				_label3d(lab.plant(kind)["name"], pos + Vector3(0, 0.15, 1.6), Color("bff0a0"), 0.7)
+				_label3d(tr(lab.plant(kind)["name"]), pos + Vector3(0, 0.15, 1.6), Color("bff0a0"), 0.7)
 			"fab":
 				_place_from(CITY, "building-m", pos, 0.0, Vector3.ONE * 1.6)
-				_label3d("Chipfabrik", pos + Vector3(0, 0.15, 1.8), Color("ffc66b"), 0.8)
+				_label3d(tr("Chipfabrik"), pos + Vector3(0, 0.15, 1.8), Color("ffc66b"), 0.8)
 	# Hover-Rahmen für Grundstücke
 	plot_highlight = MeshInstance3D.new()
 	var hm := BoxMesh.new()
@@ -962,10 +1225,10 @@ klicken zum Bauen" % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
 	plot_highlight.material_override = hmat
 	plot_highlight.visible = false
 	world.add_child(plot_highlight)
-	# Konkurrenz: Helix wächst mit jedem Modell
-	var hs := 1.6 + minf(int(lab.rival["count"]) * 0.08, 1.4)
-	_place_from(CITY, "building-skyscraper-b", HELIX_POS, 0.0, Vector3.ONE * hs)
-	_label3d("Helix Dynamics", HELIX_POS + Vector3(0, 0.15, 2.0), Color("ff8a8a"))
+	# Konkurrenz: ein Turm je Labor, wächst mit jedem Modell (Werte laufen live über _refresh_rivals)
+	for i in range(D.RIVALS.size()):
+		_build_rival(D.RIVALS[i], i)
+	_refresh_rivals()
 	# Stadt-Füllung (fest, damit es nicht flackert)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
@@ -974,7 +1237,7 @@ klicken zum Bauen" % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
 		var p := Vector3(rng.randf_range(-14, 14), 0, rng.randf_range(-14, 14))
 		if absf(p.x) < 1.5 or absf(p.z) < 1.5:
 			continue
-		if p.distance_to(LAB_POS) < 3.5 or p.distance_to(HELIX_POS) < 3.0 or (p.x > 3.0 and p.z > 3.0) or plot_at(p, 2.0) != "":
+		if p.distance_to(LAB_POS) < 3.5 or _near_rival(p, 3.0) or (p.x > 3.0 and p.z > 3.0) or plot_at(p, 2.0) != "":
 			continue
 		_place_from(CITY, fill[rng.randi() % fill.size()], p, rng.randf_range(0, 360), Vector3.ONE * rng.randf_range(1.0, 1.6))
 	cam_center = Vector3(-1.0, 0, -2.0)
@@ -986,11 +1249,23 @@ klicken zum Bauen" % region, pos + Vector3(0, 0.3, 0), Color("9fd0ff"), 0.55)
 func _find_loc(id: String) -> String:
 	for l in D.LOCATIONS:
 		if l["id"] == id:
-			return l["name"]
+			return tr(l["name"])
 	return id
 
 
-func _label3d(text: String, pos: Vector3, col: Color, scale := 1.0) -> void:
+func _sale_text(id: String) -> String:
+	var pl: Dictionary = lab.plot(id)
+	return tr("%s\nzu verkaufen · %s") % [tr(str(pl.get("name", id))), lab.fmt_money(lab.plot_price(id))]
+
+
+func _refresh_sale_labels() -> void:
+	for id in sale_labels:
+		var l = sale_labels[id]   # untypisiert: is_instance_valid prüft erst, ob es noch lebt
+		if is_instance_valid(l):
+			l.text = _sale_text(id)
+
+
+func _label3d(text: String, pos: Vector3, col: Color, scale := 1.0) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 96
@@ -1002,6 +1277,7 @@ func _label3d(text: String, pos: Vector3, col: Color, scale := 1.0) -> void:
 	l.no_depth_test = true
 	l.position = pos
 	world.add_child(l)
+	return l
 
 
 func _ground(sz: Vector2, center: Vector3, col: Color) -> void:

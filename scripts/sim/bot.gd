@@ -8,6 +8,12 @@ static func choose(lab) -> int:
 	match ev["id"]:
 		"model_ready": return 1  # API
 		"gray_offer", "journalist", "bench_gaming", "jailbreak", "raise", "buyout": return 1
+		"poach": return 0        # Gegenangebot (+40 % Gehalt)
+		"law": return 0          # Gesetz unterstützen
+		"whistleblower": return 0   # offenlegen und beheben
+		"data_leak": return 0    # offen informieren
+		"burnout_story": return 0   # Wellness-Programm
+		"lobby_scandal": return 0   # nur OK
 	return 0
 
 static func manage(lab) -> void:
@@ -15,11 +21,14 @@ static func manage(lab) -> void:
 	var best := ""
 	var best_cost := INF
 	for t in D.TECHS:
-		if lab.tech_state(t["id"]) == "available" and float(t["rp"]) * (1.6 if t["kind"] == "infra" else 1.0) < best_cost:
+		var cost: float = lab.tech_cost(t["id"])
+		if lab.tech_state(t["id"]) == "available" and cost * (1.6 if t["kind"] == "infra" else 1.0) < best_cost:
 			best = t["id"]
-			best_cost = float(t["rp"]) * (1.6 if t["kind"] == "infra" else 1.0)
-	if best != "" and lab.rp >= float(lab.tech(best)["rp"]):
-		lab.research(best)
+			best_cost = cost * (1.6 if t["kind"] == "infra" else 1.0)
+	if best != "":
+		var need: float = lab.tech_cost(best)
+		if lab.rp >= need:
+			lab.research(best)
 	# Büro
 	if lab.office < D.OFFICES.size() - 1 and lab.money > float(D.OFFICES[lab.office + 1]["cost"]) * 1.5:
 		lab.upgrade_office()
@@ -173,6 +182,10 @@ static func manage_business(lab) -> void:
 		var pp := pick_plot(lab, 3000000.0)
 		if pp != "":
 			lab.build_plant("windpark" if lab.year() >= 2021 else "solarpark", pp)
+	# Compute-Lizenz, sobald große Modelle sie brauchen und das Geld locker reicht
+	var need_license: bool = lab.compute_license_needed(D.COMPUTE_LICENSE_SIZE)
+	if need_license and lab.money > lab.compute_license_cost() * 3.0:
+		lab.buy_compute_license()
 	# Beteiligungen mit überschüssigem Geld
 	if lab.money > 12000000.0:
 		for id in ["voltwerk", "siliconix", "skycompute"]:

@@ -24,6 +24,12 @@ const SFX := {
 	"goal": ["jingles_STEEL02", -4.0],
 	"win": ["jingles_SAX05", -2.0],
 	"lose": ["jingles_SAX09", -2.0],
+	# Konkurrenz, Abwerbung, Skandale, Gesetze, Erfolge (vorhandene Dateien wiederverwendet)
+	"rival": ["phaserUp2", -5.0],
+	"poach": ["lowDown", -5.0],
+	"scandal": ["error_004", -2.0],
+	"regulation": ["question_001", -4.0],
+	"achievement": ["confirmation_002", -2.0],
 }
 
 var music_volume := 0.5

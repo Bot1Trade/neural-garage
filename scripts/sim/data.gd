@@ -3,10 +3,64 @@ extends RefCounted
 
 const START_YEAR := 2016
 const END_YEAR := 2036
-const AGI_Q := 180.0
-const RIVAL_AGI_YEAR := 2030        # frühestes Jahr, in dem Helix die AGI schaffen kann
+const AGI_Q := 180.0                # Fallback; die echte Schwelle liefert lab.agi_q() (Schwierigkeit)
+const RIVAL_AGI_YEAR := 2030        # Fallback; frühestes Jahr für die Rivalen-AGI liefert lab.rival_agi_year()
 ## Marktniveau (erwartete Modellqualität) am 1. Januar jedes Jahres ab 2016. Kalibriert am Balance-Bot.
 const EXPECTED_BY_YEAR := [12.0, 18.0, 38.0, 62.0, 78.0, 88.0, 100.0, 115.0, 140.0, 150.0, 158.0, 165.0, 172.0, 180.0, 188.0, 196.0, 205.0, 215.0, 225.0, 235.0, 245.0, 255.0]
+
+## Schwierigkeitsgrade: jeder Regler wird an genau einer Stelle in lab.gd angewendet (lab.dm / lab.mult).
+## "normal" entspricht dem ursprünglichen Spiel (bis auf Marktanteil-Deckel und teurere späte Techs).
+const DIFFICULTY_ORDER := ["easy", "normal", "hard", "nightmare"]
+const DIFFICULTIES := {
+	"easy": {"name": "Entspannt", "desc": "Mehr Startkapital, ein großzügiger Markt und langsamere Rivalen. Zum Ausprobieren und Genießen.",
+		"start_money": 120000.0, "expected_mult": 0.92, "arpu_mult": 1.15, "share_cap": 0.95, "other_appeal_mult": 0.85,
+		"salary_mult": 0.9, "gpu_cost_mult": 0.9, "investor_money_mult": 1.2, "investor_rep_add": -5.0, "offer_mult": 1.1,
+		"rescue_cooldown": 365.0, "bankrupt_days": 90.0, "tech_rp_mult": 0.9, "late_tech_mult": 0.9, "rp_mult": 1.1,
+		"rival_agi_year": 2031.0, "rival_q_mult": 0.93, "rival_interval_mult": 1.15, "rival_appeal_mult": 0.9, "rival_catchup": 0.0,
+		"control_pct": 51.0, "agi_q": 170.0, "agi_risk_model": 1.3, "agi_risk_hidden": 4.0, "incident_mult": 0.7,
+		"catastrophe_hr": 10.0, "neg_event_mult": 0.7, "reg_mult": 0.7, "goal_reward_mult": 1.3, "score_mult": 0.75},
+	"normal": {"name": "Normal", "desc": "Das Spiel, wie es gedacht ist: faire Startbedingungen, aber die Konkurrenz schläft nicht.",
+		"start_money": 80000.0, "expected_mult": 1.0, "arpu_mult": 1.0, "share_cap": 0.9, "other_appeal_mult": 1.0,
+		"salary_mult": 1.0, "gpu_cost_mult": 1.0, "investor_money_mult": 1.0, "investor_rep_add": 0.0, "offer_mult": 1.0,
+		"rescue_cooldown": 365.0, "bankrupt_days": 60.0, "tech_rp_mult": 1.0, "late_tech_mult": 1.2, "rp_mult": 1.0,
+		"rival_agi_year": 2030.0, "rival_q_mult": 1.0, "rival_interval_mult": 1.0, "rival_appeal_mult": 1.0, "rival_catchup": 0.0,
+		"control_pct": 51.0, "agi_q": 180.0, "agi_risk_model": 1.0, "agi_risk_hidden": 3.0, "incident_mult": 1.0,
+		"catastrophe_hr": 8.0, "neg_event_mult": 1.0, "reg_mult": 1.0, "goal_reward_mult": 1.0, "score_mult": 1.0},
+	"hard": {"name": "Schwer", "desc": "Weniger Geld, ein anspruchsvoller Markt, aggressive Rivalen und strengere Regeln. Für Erfahrene.",
+		"start_money": 60000.0, "expected_mult": 1.1, "arpu_mult": 0.85, "share_cap": 0.8, "other_appeal_mult": 1.2,
+		"salary_mult": 1.1, "gpu_cost_mult": 1.1, "investor_money_mult": 0.75, "investor_rep_add": 5.0, "offer_mult": 0.8,
+		"rescue_cooldown": 730.0, "bankrupt_days": 45.0, "tech_rp_mult": 1.15, "late_tech_mult": 1.4, "rp_mult": 0.92,
+		"rival_agi_year": 2029.0, "rival_q_mult": 1.07, "rival_interval_mult": 0.85, "rival_appeal_mult": 1.2, "rival_catchup": 0.4,
+		"control_pct": 75.0, "agi_q": 190.0, "agi_risk_model": 0.8, "agi_risk_hidden": 2.4, "incident_mult": 1.3,
+		"catastrophe_hr": 7.0, "neg_event_mult": 1.3, "reg_mult": 1.25, "goal_reward_mult": 0.8, "score_mult": 1.5},
+	"nightmare": {"name": "Albtraum", "desc": "Knappe Kassen, gnadenlose Rivalen, keine Notfinanzierung. Helix Dynamics lässt sich nicht kontrollieren.",
+		"start_money": 45000.0, "expected_mult": 1.2, "arpu_mult": 0.72, "share_cap": 0.7, "other_appeal_mult": 1.4,
+		"salary_mult": 1.2, "gpu_cost_mult": 1.2, "investor_money_mult": 0.55, "investor_rep_add": 10.0, "offer_mult": 0.6,
+		"rescue_cooldown": 0.0, "bankrupt_days": 30.0, "tech_rp_mult": 1.3, "late_tech_mult": 1.7, "rp_mult": 0.85,
+		"rival_agi_year": 2028.0, "rival_q_mult": 1.14, "rival_interval_mult": 0.75, "rival_appeal_mult": 1.4, "rival_catchup": 0.8,
+		"control_pct": 101.0, "agi_q": 200.0, "agi_risk_model": 0.6, "agi_risk_hidden": 1.8, "incident_mult": 1.6,
+		"catastrophe_hr": 6.0, "neg_event_mult": 1.6, "reg_mult": 1.5, "goal_reward_mult": 0.6, "score_mult": 2.0},
+}
+## Ab diesem Jahr gilt zusätzlich late_tech_mult für Forschungskosten
+const LATE_TECH_YEAR := 2024
+
+## Gründer-Profile: Faktoren multiplizieren sich mit der Schwierigkeit (fehlender Schlüssel = 1,0).
+## start_money_add / start_rep sind Zuschläge; cofounder_role / cofounder_skill bestimmen die Mitgründung.
+const FOUNDER_ORDER := ["balanced", "researcher", "engineer", "seller", "ethicist", "networker"]
+const FOUNDERS := {
+	"balanced": {"name": "Allrounder", "desc": "Keine besonderen Stärken oder Schwächen.",
+		"cofounder_role": "research", "cofounder_skill": 3},
+	"researcher": {"name": "Forscherin", "desc": "+15 % Forschungspunkte. Die Mitgründung forscht mit Können 4.",
+		"rp_mult": 1.15, "cofounder_role": "research", "cofounder_skill": 4},
+	"engineer": {"name": "Ingenieur", "desc": "+15 % Trainingsleistung, GPUs 5 % günstiger. Die Mitgründung arbeitet im Engineering (Können 4).",
+		"train_mult": 1.15, "gpu_cost_mult": 0.95, "cofounder_role": "engineer", "cofounder_skill": 4},
+	"seller": {"name": "Verkaufstalent", "desc": "+10 % Umsatz pro Nutzer, +3 Reputation zum Start. Die Mitgründung kommt aus dem Vertrieb (Können 4).",
+		"arpu_mult": 1.1, "start_rep": 3.0, "cofounder_role": "sales", "cofounder_skill": 4},
+	"ethicist": {"name": "Ethikerin", "desc": "Neue Modelle 15 % sicherer, 20 % weniger Vorfälle, +5 Reputation zum Start. Die Mitgründung leitet Safety (Können 4).",
+		"risk_mult": 0.85, "incident_mult": 0.8, "start_rep": 5.0, "cofounder_role": "safety", "cofounder_skill": 4},
+	"networker": {"name": "Netzwerker", "desc": "+15 % Geld von Investoren, 10 % bessere Angebote und 20.000 $ mehr Startkapital.",
+		"investor_money_mult": 1.15, "offer_mult": 1.1, "start_money_add": 20000.0, "cofounder_role": "research", "cofounder_skill": 3},
+}
 
 const MONTH_NAMES := ["Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez."]
 const MONTH_DAYS_CUM := [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
@@ -34,7 +88,31 @@ const MARKET_USERS := 40000.0     # Nutzerpotenzial 2016 (wächst mit dem Markt)
 const ARPU := 0.36                # Umsatz pro Nutzer und Tag
 const USER_GROWTH := 0.04         # Anteil der Lücke, der pro Tag aufgeholt wird
 const USER_DECAY := 0.006         # Abwanderung pro Tag, wenn das Modell überholt ist
-const OTHER_APPEAL := 0.8         # restliche Anbieter am Markt
+const OTHER_APPEAL := 0.4         # restliche Anbieter am Markt (Nova und Kestrel zählen jetzt einzeln, siehe RIVALS)
+
+## Rivalisierende KI-Labore (Reihenfolge = Anzeige). q_lo/q_hi = Qualitätsband relativ zum Markt,
+## interval_* = Tage zwischen Veröffentlichungen, first_day = erste Veröffentlichung, weight = Marktgewicht,
+## agi_offset = Jahre nach lab.rival_agi_year(), ab denen das Labor die AGI schaffen kann,
+## scandal = Skandal-Chance pro Tag, poach = Gewicht beim Abwerben, pos = [x, z] in der Weltansicht.
+const RIVALS := [
+	{"id": "helix", "name": "Helix Dynamics", "short": "Helix", "personality": "giant",
+		"desc": "Der Gigant: viel Geld, viel Rechenleistung, wirbt gern ab.",
+		"q_lo": 0.95, "q_hi": 1.3, "interval_min": 150, "interval_max": 260, "first_day": 160, "start_q": 9.0,
+		"weight": 1.0, "agi_offset": 0, "scandal": 0.0004, "poach": 1.0, "pos": [-9.0, -9.0], "color": Color(0.95, 0.4, 0.4)},
+	{"id": "nova", "name": "Nova Minds", "short": "Nova", "personality": "startup",
+		"desc": "Das Start-up: schnell, billig, unvorsichtig.",
+		"q_lo": 0.85, "q_hi": 1.2, "interval_min": 110, "interval_max": 190, "first_day": 120, "start_q": 7.0,
+		"weight": 0.45, "agi_offset": 1, "scandal": 0.0009, "poach": 0.6, "pos": [-3.5, -9.5], "color": Color(0.55, 0.6, 1.0)},
+	{"id": "kestrel", "name": "Kestrel AI", "short": "Kestrel", "personality": "careful",
+		"desc": "Die Vorsichtigen: langsam, gründlich, kaum Skandale.",
+		"q_lo": 0.9, "q_hi": 1.22, "interval_min": 200, "interval_max": 320, "first_day": 220, "start_q": 8.0,
+		"weight": 0.4, "agi_offset": 2, "scandal": 0.0002, "poach": 0.5, "pos": [-12.5, 2.0], "color": Color(0.5, 0.9, 0.7)},
+]
+const RIVAL_MOMENTUM_CAP := 0.15   # Schwung durch abgeworbene Leute (±)
+const HEADHUNT_COST := 60000.0     # Grundpreis fürs Abwerben bei einem Rivalen (× Inflation)
+const HEADHUNT_COOLDOWN := 180     # Tage bis zum nächsten Abwerben beim selben Labor
+const POACH_CHANCE := 0.002        # Abwerbeversuch pro Tag (Fitnessraum halbiert)
+const POACH_COOLDOWN := 300
 
 ## Eigene Hardware
 const WEAR_PER_DAY := 0.1         # Zustand sinkt pro Tag (Prozentpunkte)
@@ -87,7 +165,7 @@ const OFFICE_UPGRADES := [
 	{"id": "battery", "name": "Batteriespeicher", "cost": 250000.0, "min_office": 2, "desc": "Sonnenstrom auch nachts: Strom im Büro nochmals −20 %."},
 	{"id": "coffee", "name": "Kaffeebar", "cost": 25000.0, "min_office": 1, "desc": "+10 % Forschungspunkte. Koffein ist auch eine Architektur."},
 	{"id": "meeting", "name": "Konferenzräume", "cost": 150000.0, "min_office": 2, "desc": "+0,04 Modellqualität-Faktor durch bessere Abstimmung."},
-	{"id": "gym", "name": "Fitness & Ruheraum", "cost": 500000.0, "min_office": 3, "desc": "Gehälter steigen halb so schnell, Abwerben wird seltener."},
+	{"id": "gym", "name": "Fitness & Ruheraum", "cost": 500000.0, "min_office": 3, "desc": "Gehaltswünsche fallen nur halb so hoch aus, Abwerben wird seltener."},
 	{"id": "hwlab", "name": "Hardware-Labor", "cost": 1500000.0, "min_office": 3, "desc": "+10 % Trainingsleistung auf alle GPUs."},
 	{"id": "daycare", "name": "Kita", "cost": 3000000.0, "min_office": 4, "desc": "Bewerbungen sind im Schnitt eine Stufe besser."},
 ]
@@ -131,7 +209,36 @@ const LEDGER_NAMES := {
 	"chips": "Chip-Entwicklung", "fines": "Strafen, Klagen, Lobby", "other": "Sonstiges",
 	"power": "Strom (Büro-GPUs)", "maint": "Wartung", "hw_sale": "Hardware-Verkauf",
 	"dividend": "Dividenden", "stake": "Firmenbeteiligungen (Kauf/Verkauf)", "ads": "Werbung", "energy": "Eigene Kraftwerke",
+	"license": "Lizenzen & Auflagen",
 }
+
+## KI-Gesetze (Reihenfolge = Abstimmungs-Reihenfolge). Ein Gesetz kommt monatlich zur Abstimmung, sobald
+## das Jahr erreicht ist und der öffentliche Druck (0–100) mindestens `pressure` beträgt. Logik: regulation.gd
+const LAWS := [
+	{"id": "eval_duty", "name": "Evaluierungspflicht", "year": 2019, "pressure": 0.0,
+		"desc": "API- und Open-Weights-Modelle brauchen mindestens 14 Tage Sicherheits-Evaluierung, sonst gibt es eine Strafe."},
+	{"id": "transparency", "name": "Transparenzgesetz", "year": 2021, "pressure": 30.0,
+		"desc": "Trainingsdaten müssen offengelegt werden: Graue Daten sind verboten, und wer ein Modell mit grauen Daten veröffentlicht, zahlt eine Strafe und verliert 5 Reputation."},
+	{"id": "compute_license", "name": "Compute-Lizenz", "year": 2024, "pressure": 40.0,
+		"desc": "Modelle ab 175 Mrd. Parametern brauchen eine teure Lizenz. Ohne Lizenz dauert ihr Training 25 % länger."},
+	{"id": "ai_act", "name": "KI-Gesetz", "year": 2025, "pressure": 50.0,
+		"desc": "Hochrisiko-Modelle (Risiko über 1,5) kosten beim API-Start eine hohe Strafe und 8 Reputation. Strafen für Sicherheitsvorfälle verdoppeln sich."},
+	{"id": "safety_board", "name": "Sicherheitsrat-Pflicht", "year": 2027, "pressure": 60.0,
+		"desc": "Ab 10 Leuten müssen mindestens 10 % im Safety-Team arbeiten, sonst wird jede Woche eine Strafe fällig."},
+]
+const REG_PRESSURE_START := 10.0     # öffentlicher Druck zum Spielstart
+const REG_TARGET_PER_YEAR := 6.0     # Zielwert des Drucks: +6 pro Jahr seit START_YEAR (× reg_mult) → 2021 ≈ 40, 2025 ≈ 64
+const REG_TARGET_MAX := 90.0         # höchster Zielwert (Ausschläge durch Vorfälle gehen bis 100)
+const REG_ADAPT := 0.003             # Anteil der Lücke zum Zielwert, der pro Tag ausgeglichen wird (Ausschläge klingen ab)
+const REG_INCIDENT := 6.0            # +Druck pro eigenem Sicherheitsvorfall (Rivalen-Skandal: +2, siehe rivals.gd)
+const REG_LOBBY_SCANDAL := 10.0      # +Druck, wenn deine Lobbyarbeit auffliegt
+const LAW_RETRY_DAYS := 730          # abgelehntes Gesetz kommt frühestens nach so vielen Tagen wieder
+const LOBBY_COST := 250000.0         # Lobbyarbeit gegen ein Gesetz (× Inflation × reg_mult)
+const COMPUTE_LICENSE_COST := 2000000.0   # × Inflation × reg_mult
+const COMPUTE_LICENSE_SIZE := 10     # ab diesem Größen-Index (175 Mrd.) gilt die Lizenzpflicht
+const COMPUTE_LICENSE_SLOWDOWN := 1.25    # ohne Lizenz: Training dauert so viel länger
+const AI_ACT_RISK := 1.5             # ab diesem Modellrisiko gilt ein Modell als Hochrisiko
+const SAFETY_BOARD_MIN_STAFF := 10   # ab so vielen Leuten gilt die Sicherheitsrat-Pflicht (10 % Safety)
 const DC_UPGRADES := [
 	{"id": "cooling", "name": "Flüssigkühlung", "cost": 0.25, "power": 0.7, "desc": "Strom −30 %"},
 	{"id": "solar", "name": "Solarpark", "cost": 0.4, "power": 0.6, "rep": 3.0, "desc": "Strom −40 %, +3 Reputation"},
@@ -140,9 +247,9 @@ const DC_UPGRADES := [
 ]
 
 ## Eigene Chips
-const CHIP_BASE_COST := 4000000.0   # erstes Chip-Projekt, jedes weitere ×1,6
+const CHIP_BASE_COST := 4000000.0   # erstes Chip-Projekt, jedes weitere ×1,5
 const CHIP_DAYS := 300.0             # Entwicklungsdauer (Engineering beschleunigt)
-const CHIP_POWER := 2.2              # Leistung relativ zur Markt-GPU bei Fertigstellung (schlägt auch die nächste Generation)
+const CHIP_POWER := 2.2              # Leistung relativ zur Markt-GPU bei Fertigstellung (schlägt auch die nächste Generation); jede weitere Version +15 %
 const CHIP_PRICE := 0.6              # Preis relativ zur Markt-GPU (mit Fabrik: ×0,5 zusätzlich)
 const FAB_COST := 120000000.0
 
@@ -216,7 +323,51 @@ const GOALS := [
 	{"id": "reasoning", "text": "Erforsche Reasoning"},
 	{"id": "chip", "text": "Entwickle deinen ersten eigenen Chip"},
 	{"id": "agents", "text": "Erforsche Agenten"},
-	{"id": "agi", "text": "Veröffentliche eine AGI (Agenten, Qualität 180+) – und zwar sicher"},
+	{"id": "agi", "text": "Veröffentliche eine sichere AGI (Agenten, Qualität ≥ AGI-Schwelle)"},
+]
+
+## Endlosmodus (nach der sicheren AGI weiterspielen): Ruhestand-Ende in diesem Jahr statt der Übernahme 2036
+const END_YEAR_ENDLESS := 2050
+## Marktniveau nach dem Ende von EXPECTED_BY_YEAR: so viel mehr pro Jahr (nur im Endlosmodus erreichbar)
+const EXPECTED_GROWTH_LATE := 10.0
+## Zusätzliche Ziele nur im Endlosmodus (werden auch in flags.goals erfasst und belohnt)
+const ENDLESS_GOALS := [
+	{"id": "year2040", "text": "Führe dein Labor bis ins Jahr 2040"},
+	{"id": "share60", "text": "Erreiche mit deinen API-Modellen zusammen 60 % Marktanteil"},
+	{"id": "billion", "text": "Hab 1 Mrd. $ auf dem Konto"},
+	{"id": "asi", "text": "Veröffentliche eine sichere Superintelligenz (Agenten, Qualität ≥ 1,5 × AGI-Schwelle)"},
+]
+
+## Erfolge (pro Spiel in flags.ach, dauerhaft im Profil der UI). hidden = Beschreibung erst nach dem Freischalten sichtbar.
+const ACHIEVEMENTS := [
+	{"id": "first_release", "name": "Erste Schritte", "desc": "Veröffentliche dein erstes Modell.", "hidden": false},
+	{"id": "rating10", "name": "Perfekte Zehn", "desc": "Erreiche mit einem Modell die Bewertung 10/10.", "hidden": false},
+	{"id": "unicorn", "name": "Einhorn", "desc": "Dein Labor ist mindestens 1 Mrd. $ wert.", "hidden": false},
+	{"id": "billionaire", "name": "Geldspeicher", "desc": "Hab 1 Mrd. $ auf dem Konto.", "hidden": false},
+	{"id": "megacampus", "name": "Eine kleine Stadt", "desc": "Zieh auf den Mega-Campus.", "hidden": false},
+	{"id": "own_fab", "name": "Eigene Fertigung", "desc": "Baue deine eigene Chipfabrik.", "hidden": false},
+	{"id": "green_power", "name": "Grüner Strom", "desc": "Deine Kraftwerke decken an einem Tag den ganzen Strombedarf von Büro und Rechenzentren.", "hidden": false},
+	{"id": "team50", "name": "Großfamilie", "desc": "Hab 50 Leute im Team.", "hidden": false},
+	{"id": "market_leader", "name": "Marktführer", "desc": "Deine API-Modelle haben zusammen mindestens 50 % Marktanteil.", "hidden": false},
+	{"id": "helix_control", "name": "Feindliche Übernahme", "desc": "Kontrolliere Helix Dynamics über deine Anteile.", "hidden": false},
+	{"id": "all_goals", "name": "Alles erledigt", "desc": "Erreiche alle 16 Hauptziele in einem Spiel.", "hidden": false},
+	{"id": "win_any", "name": "Geschichte geschrieben", "desc": "Veröffentliche eine sichere AGI.", "hidden": false},
+	{"id": "win_normal", "name": "Kein Zufall", "desc": "Gewinne auf „Normal“ oder schwerer.", "hidden": false},
+	{"id": "win_hard", "name": "Harter Brocken", "desc": "Gewinne auf „Schwer“ oder „Albtraum“.", "hidden": false},
+	{"id": "win_nightmare", "name": "Albtraum besiegt", "desc": "Gewinne auf „Albtraum“.", "hidden": false},
+	{"id": "speedrun", "name": "Überholspur", "desc": "Veröffentliche die sichere AGI vor 2028.", "hidden": false},
+	{"id": "clean_hands", "name": "Saubere Hände", "desc": "Gewinne, ohne je graue Daten oder Benchmark-Tricks zu nutzen.", "hidden": false},
+	{"id": "safety_first", "name": "Sicherheit zuerst", "desc": "Gewinne ohne einen einzigen Sicherheitsvorfall.", "hidden": false},
+	{"id": "bootstrapper", "name": "Eigenes Geld", "desc": "Gewinne und halte dabei noch mindestens 80 % der Anteile.", "hidden": false},
+	{"id": "survivor", "name": "Comeback", "desc": "Gewinne, nachdem dich eine Notfinanzierung vor der Pleite gerettet hat.", "hidden": true},
+	{"id": "endless_2040", "name": "Langer Atem", "desc": "Führe dein Labor im Endlosmodus bis 2040.", "hidden": true},
+	{"id": "asi", "name": "Superintelligenz", "desc": "Veröffentliche im Endlosmodus eine sichere Superintelligenz.", "hidden": true},
+	{"id": "takeover_all", "name": "Monopol", "desc": "Kontrolliere oder übernimm alle rivalisierenden Labore.", "hidden": false},
+	{"id": "negotiator", "name": "Verhandlungsgeschick", "desc": "Übernimm eine Firma am Verhandlungstisch.", "hidden": false},
+	{"id": "headhunter", "name": "Kopfjagd", "desc": "Wirb dreimal Leute bei rivalisierenden Laboren ab.", "hidden": false},
+	{"id": "lawmaker", "name": "Mit am Tisch", "desc": "Unterstütze drei Gesetze zur KI-Regulierung.", "hidden": false},
+	{"id": "scandal_free", "name": "Weiße Weste", "desc": "Erreiche 2026 ohne einen Skandal und ohne Sicherheitsvorfall.", "hidden": false},
+	{"id": "rival_beater", "name": "An der Spitze", "desc": "Hab ab 2025 ein besseres Modell als alle Rivalen.", "hidden": false},
 ]
 
 const OUTLETS := ["TechBlick", "Byte-Rundschau", "Der Prompt", "Netzpuls", "Silicon Sentinel", "Code & Kultur"]

@@ -4,9 +4,11 @@ extends SceneTree
 ## godot --path . -s tests/layout_test.gd [-- <ordner für screenshots>]
 
 const Bot = preload("res://scripts/sim/bot.gd")
+const Profile = preload("res://scripts/ui/profile.gd")
 var failed := 0
 
 func _init() -> void:
+	Profile.path = "user://test_profile.json"   # Erfolge des Bots nicht ins echte Spielerprofil
 	var main: Control = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	await process_frame
@@ -50,6 +52,8 @@ func _init() -> void:
 	print("Layout-Test: %d fehlgeschlagen" % failed)
 	main.queue_free()
 	await process_frame
+	if FileAccess.file_exists(Profile.path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Profile.path))
 	quit(1 if failed > 0 else 0)
 
 ## Die breitesten Elemente melden, damit man sieht, wer drückt
