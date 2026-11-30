@@ -490,7 +490,7 @@ func test_difficulty_normal_defaults() -> void:
 	check(lab.money == 80000.0 and lab.reputation == 0.0, "Normal: Startgeld wie bisher")
 	check(lab.tech_cost("transformer") == 40.0, "Normal: Transformer kostet 40 FP")
 	check(lab.tech_cost("reasoning") == 3600.0, "Normal: späte Techs 20 %% teurer (%.0f)" % lab.tech_cost("reasoning"))
-	check(lab.agi_q() == 180.0 and lab.rival_agi_year() == 2030 and lab.bankrupt_days() == 60, "Normal: AGI 180, Helix-AGI ab 2030, Pleite nach 60 Tagen")
+	check(lab.agi_q() == 180.0 and lab.rival_agi_year() == 2026 and lab.bankrupt_days() == 60, "Normal: AGI 180, Helix-AGI ab Ende 2026, Pleite nach 60 Tagen")
 	check(lab.staff[0]["role"] == "research" and int(lab.staff[0]["skill"]) == 3, "Normal: Mitgründung Forschung 3")
 	check(lab.control_threshold("helix") == 51.0, "Normal: Helix ab 51 %")
 	check(lab.mult("expected_mult") == 1.0 and lab.mult("arpu_mult") == 1.0, "Normal: Faktoren 1,0")
@@ -502,7 +502,7 @@ func test_difficulty_setup() -> void:
 	check(lab.staff[0]["role"] == "sales" and int(lab.staff[0]["skill"]) == 4, "Verkaufstalent: Mitgründung Vertrieb 4")
 	check(absf(lab.mult("arpu_mult") - 0.85 * 1.1) < 0.0001, "Faktoren multiplizieren sich")
 	check(lab.tech_cost("transformer") == 46.0, "Schwer: Transformer 46 FP")
-	check(lab.agi_q() == 190.0 and lab.rival_agi_year() == 2029 and lab.control_threshold("helix") == 75.0, "Schwer: AGI 190, Helix-AGI 2029, Kontrolle ab 75 %")
+	check(lab.agi_q() == 190.0 and lab.rival_agi_year() == 2027 and lab.control_threshold("helix") == 75.0, "Schwer: AGI 190, Helix-AGI 2027, Kontrolle ab 75 %")
 	var ref := new_lab()
 	check(absf(lab.expected_quality() - ref.expected_quality() * 1.1) < 0.001, "Schwer: Markt erwartet 10 % mehr")
 	var easy := lab_with("easy", "networker")
@@ -851,8 +851,14 @@ func test_rival_agi_race() -> void:
 	rl.day = (2029 - D.START_YEAR) * 365 + 10
 	rl.rivals["helix"]["best_q"] = 175.0
 	var race: Dictionary = rl.agi_race()
-	check(race["danger"] and str(race["rival_name"]) == "Helix Dynamics" and int(race["rival_agi_year"]) == 2030, "AGI-Rennen: Helix kurz vor der AGI → Gefahr")
+	check(race["danger"] and str(race["rival_name"]) == "Helix Dynamics" and int(race["rival_agi_year"]) == 2026, "AGI-Rennen: Helix kurz vor der AGI → Gefahr")
 	check(float(race["agi_q"]) == rl.agi_q() and float(race["rival_q"]) == 175.0, "AGI-Rennen: Werte")
+	var Rv = preload("res://scripts/sim/rivals.gd")
+	var cl := new_lab()
+	cl.day = int((2026.7 - D.START_YEAR) * 365.0) + 1
+	var c0: float = Rv.agi_chance(cl, "helix")
+	cl.day += 365 * 3
+	check(c0 > 0.25 and c0 < 0.35 and is_equal_approx(Rv.agi_chance(cl, "helix"), 1.0), "Rivalen-AGI-Chance steigt ab Stichtag von 30 %% auf 100 %%")
 	rl.flags["endless"] = true
 	race = rl.agi_race()
 	check(not race["danger"], "Endlos-Modus: keine Rivalen-AGI-Gefahr")

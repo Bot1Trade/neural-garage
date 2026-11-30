@@ -24,7 +24,7 @@ KI-Labor-Tycoon in Godot 4.7 (GDScript). Design: `docs/DESIGN.md` (zuerst lesen,
 
 ## Arbeitsweise
 - Nach jeder Änderung: Tests + Smoke; bei UI-Änderungen Screenshot ansehen; bei Balance-Änderungen Balance-Lauf.
-- Balance-Ziel: Bot (Experte) gewinnt um 2025–2026, Bewertungen mittendrin meist 5–8, nicht dauerhaft 10.
+- Balance-Ziel (Bot = Experte, `balance.gd -- 30 v all`): Siegquote Entspannt ≥95 %, Normal 75–90 %, Schwer 40–60 %, Albtraum 10–25 %. Hauptregler: `rival_agi_year` (Stichtag mit Nachkommastelle) + `rival_agi_ramp` (Jahre, bis die Rivalen-AGI-Chance von 30 auf 100 % steigt) in `D.DIFFICULTIES`. Bewertungen mittendrin meist 5–8.
 - Godot-API über context7 prüfen (Godot 4.x). Typinferenz: `var x: Typ = dict[...]` statt `:=` bei Variant-Werten.
 
 ## Assets

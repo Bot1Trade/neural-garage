@@ -89,12 +89,24 @@ static func agi_year(lab, id: String) -> int:
 	var r := data(id)
 	return int(lab.rival_agi_year()) + int(r.get("agi_offset", 0))
 
+## Chance, dass eine starke Veröffentlichung die AGI ist: steigt ab dem Stichtag über rival_agi_ramp Jahre
+## von 30 % auf 100 % (ohne Ramp sofort 100 %). So hat auch ein langsamerer Spieler noch eine Chance.
+static func agi_chance(lab, id: String) -> float:
+	var ramp: float = lab.dm("rival_agi_ramp")
+	if ramp <= 0.0:
+		return 1.0
+	var start := float(lab.diff_data().get("rival_agi_year", D.RIVAL_AGI_YEAR)) + float(data(id).get("agi_offset", 0))
+	var t := D.START_YEAR + float(lab.day) / 365.0
+	return clampf(0.3 + 0.7 * (t - start) / ramp, 0.0, 1.0)
+
 ## Darf das Labor jetzt die AGI verkünden? Im Endlos-Modus nie.
 static func _agi_possible(lab, id: String) -> bool:
 	var flags: Dictionary = lab.flags
 	if flags.get("endless", false):
 		return false
-	return int(lab.year()) >= agi_year(lab, id)
+	# Stichtag mit Nachkommastelle (z. B. 2026.9 = Ende Nov. 2026), damit das Rennen knapp ausgeht
+	var start := float(lab.diff_data().get("rival_agi_year", D.RIVAL_AGI_YEAR)) + float(data(id).get("agi_offset", 0))
+	return float(lab.day) >= (start - D.START_YEAR) * 365.0
 
 
 # ---------------------------------------------------------------- Markt
@@ -172,7 +184,7 @@ static func _release(lab, id: String, s: Dictionary) -> void:
 	lab._news(lab.tr("[color=#%s]%s[/color] veröffentlicht %s-%d (Qualität %.0f).") % [col.to_html(false), r["name"], r["short"], int(s["count"]), q])
 	var fx: Array = lab.fx
 	fx.append("rival:" + id)
-	if _agi_possible(lab, id) and q >= float(lab.agi_q()):
+	if _agi_possible(lab, id) and q >= float(lab.agi_q()) and rng.randf() < agi_chance(lab, id):
 		lab._set_ending("rival_agi", lab.tr("%s war schneller") % r["short"],
 			lab.tr("%s verkündet die erste AGI. Dein Labor wird über Nacht zur Fußnote der Geschichte.") % r["name"])
 
